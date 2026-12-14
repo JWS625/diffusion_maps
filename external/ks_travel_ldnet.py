@@ -3,6 +3,15 @@ KS beating-travelling example
 
 LDNet with FFT-reduced data
 """
+
+import sys
+from pathlib import Path
+root = Path.cwd().resolve().parents[1]
+sys.path.insert(0, str(root))
+
+data_dir = str(root) + "/diffusion_maps/data"
+
+
 import pickle
 import numpy as np
 import matplotlib.pyplot as plt
@@ -37,7 +46,7 @@ NT = 5000000
 SKP = 500000
 DT = 0.001
 TS = 10
-data = pickle.load(open(f"./../../../ks_utils/ksdata_traveling_NT_{NT}_SKP_{SKP}_dt_{DT}_ts_{TS}.pkl", "rb"))
+data = pickle.load(open(data_dir + f"/cached_data/ksdata_travelling_NT_{NT}_SKP_{SKP}_dt_{DT}_ts_{TS}.pkl", "rb"))
 dt = data['dt']
 nu = data['nu']
 xx = data['x']
@@ -267,7 +276,7 @@ t4 = time.time()
 print(t2_phase-t1_phase, t2_space-t1_space, t4-t3)
 
 # Save prediction results
-pickle.dump([a_ldn, phi_pred], open('./ldnet_res/ks_trf_ldn.pkl', 'wb'))
+pickle.dump([a_ldn, phi_pred], open('./res/ks_trf_ldn.pkl', 'wb'))
 
 # ------------------
 # Visualizations for sanity check

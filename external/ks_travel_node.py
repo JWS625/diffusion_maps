@@ -3,6 +3,13 @@ KS beating-travelling example
 
 Neural ODE with FFT-reduced data
 """
+import sys
+from pathlib import Path
+root = Path.cwd().resolve().parents[1]
+sys.path.insert(0, str(root))
+
+data_dir = str(root) + "/diffusion_maps/data"
+
 import matplotlib.pyplot as plt
 import numpy as np
 import random
@@ -17,7 +24,7 @@ from torchdiffeq import odeint
 torch.set_default_dtype(torch.float64)
 
 # Set fixed random seed for reproducibility
-SEED = 42
+SEED = 2
 random.seed(SEED)  # Set Python random seed
 np.random.seed(SEED)  # Set NumPy random seed
 torch.manual_seed(SEED)  # Set PyTorch random seed
@@ -42,7 +49,7 @@ NT = 5000000
 SKP = 500000
 DT = 0.001
 TS = 10
-data = pickle.load(open(f"/home/jzs6565/dm_code/dm_final/ks_utils/ksdata_traveling_NT_{NT}_SKP_{SKP}_dt_{DT}_ts_{TS}.pkl", "rb"))
+data = pickle.load(open(data_dir + f"/cached_data/ksdata_travelling_NT_{NT}_SKP_{SKP}_dt_{DT}_ts_{TS}.pkl", "rb"))
 dt = data['dt']
 nu = data['nu']
 xx = data['x']
@@ -66,7 +73,7 @@ data_test = uu[NOffset:NOffset+Ntest]
 # Processing by FFT
 # From CANDyMan
 # ----------------------
-Xhat = np.fft.fft(uu[:Ntrain])
+Xhat = np.fft.fft(uu)
 phi = np.angle(Xhat[:, 1])
 wav = np.concatenate((np.arange(33), np.arange(-31, 0))) # wavenumbers
 XhatShift = Xhat*np.exp(-1j*np.outer(phi, wav))
@@ -80,8 +87,8 @@ phi_recon = np.hstack([phi[0], phi[0]+np.cumsum(dphi)])
 tmp = np.fft.fft(Xshift) * np.exp(1j*np.outer(phi_recon, wav))
 data_recon = np.real(np.fft.ifft(tmp))
 
-a0_spc = Xshift[0]
-a0_phi = [phi[0]]
+a0_spc = Xshift[NOffset]
+phi0 = np.angle(Xhat[NOffset, 1])
 
 data_train = Xshift[:Ntrain]
 phi_train = Xphi[:Ntrain-1]
@@ -137,8 +144,8 @@ a_phi = model(torch.tensor(Xshift[:-1])).detach().numpy()/scl
 phi_pred = np.hstack([phi[0], phi[0]+np.cumsum(a_phi)])
 
 f = plt.figure()
-plt.plot(tt[:100], phi_pred, 'b-')
-plt.plot(tt[:100], phi_recon, 'k--')
+plt.plot(tt, phi_pred, 'b-')
+plt.plot(tt, phi_recon, 'k--')
 plt.savefig('./training_node.png', bbox_inches='tight', dpi=500)
 
 # ----------------------
@@ -210,7 +217,7 @@ t3 = time.time()
 with torch.no_grad():
     a_spc = odeint(odefunc, ic_tensor, t_tensor, method='rk4')
 a_phi = model(a_spc[:-1]).detach().numpy()/scl
-phi_pred = np.hstack([phi[0], phi[0]+np.cumsum(a_phi)])
+phi_pred = np.hstack([phi0, phi0+np.cumsum(a_phi)])
 a_nde = np.real(np.fft.ifft(np.fft.fft(a_spc.numpy()) * np.exp(1j * np.outer(phi_pred, wav))))
 t4 = time.time()
 
