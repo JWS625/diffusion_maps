@@ -75,7 +75,7 @@ def validate_residual_order_external(
     apply_best=True,
 ):
 
-    assert metric in ("rmse", "rel", "wrmse")
+    assert metric in ("rmse", "rel", "wnrmse")
     assert aggregate in ("mean", "median", "max")
 
     if model.residuals_ is None:
@@ -86,17 +86,60 @@ def validate_residual_order_external(
 
     results = []
 
-    for ord_val in orders:
+    for order_index, ord_val in enumerate(orders, start=1):
+        print(
+            f"[Validation {order_index}/{len(orders)}] "
+            f"evaluating order={ord_val}",
+            flush=True,
+        )
         idx_kept, _ = model.filter_by_residual(order=ord_val,
                                                keep_conjugates=keep_conjugates)
 
         per_seq = []
+        weighted_error_squares = []
+        truth_squares = []
         for H in H_valid:
-            rel, rmse = model.evaluate(H, N_valid)
-            per_seq.append(rmse if metric == "rmse" else rel)
+            if metric == "wnrmse":
+                result = model.reconstruct_sequence(
+                    H, N_valid, add_back_mean=False
+                )
+                truth = result["X_demeaned_truth"]
+                error = result["Xrec"] - truth
+
+                t_window = model.dt * np.arange(len(truth))
+                weights = np.exp(t_window - t_window[-1])
+                weights /= np.linalg.norm(weights)
+
+                weighted_error_square = np.sum(
+                    (weights[:, None] * error) ** 2
+                )
+                truth_square = np.sum(truth ** 2)
+
+                weighted_error_squares.append(weighted_error_square)
+                truth_squares.append(truth_square)
+                per_seq.append(
+                    np.sqrt(weighted_error_square / truth_square)
+                )
+            else:
+                rel, rmse = model.evaluate(H, N_valid)
+                per_seq.append(rmse if metric == "rmse" else rel)
 
         per_seq = np.asarray(per_seq, dtype=float)
-        score = float(agg_fn(per_seq))
+        if metric == "wnrmse":
+            score = float(
+                np.sqrt(
+                    np.sum(weighted_error_squares)
+                    / np.sum(truth_squares)
+                )
+            )
+        else:
+            score = float(agg_fn(per_seq))
+
+        print(
+            f"[Validation {order_index}/{len(orders)}] "
+            f"order={ord_val}, kept={model.rank_}, score={score:.3e}",
+            flush=True,
+        )
 
         results.append({
             "order":    ord_val,
@@ -135,7 +178,7 @@ best, all_results = validate_residual_order_external(
     N_valid=N_valid,
     orders=orders,
     keep_conjugates=True,
-    metric="rmse",
+    metric="wnrmse",
     aggregate="mean",
     apply_best=True,
 )
@@ -161,7 +204,7 @@ X_test_truth = res["X_demeaned_truth"].T
 X_test_truth_full = X_test_truth + model.mean_vec_[:, None]
 error = np.abs(X_test_truth_full - X_test_pred)
 
-order = all_results[69]['order'] # best order by looking at the "all_results"
+order = best["order"]
 filename = model_dir + f"/ppplate/ppplate_ResDMD_rank_{order}.npy"
 np.save(filename, X_test_pred.T)
 
@@ -171,12 +214,17 @@ idx_kept, _ = model.filter_by_residual(order="full",
 markersize = None
 fontsize=12
 
-fig, ax = plt.subplots(figsize=(6, 6))
+dpi = 400
+output_width = 2162
+output_height = 2108
+fig, ax = plt.subplots(
+    figsize=(output_width / dpi, output_height / dpi)
+)
 _t = np.linspace(0, 2*np.pi, 101)
 ax.plot(np.cos(_t), np.sin(_t), 'k--')
 l1, = ax.plot(model.lam_.real, model.lam_.imag, 'bo', markersize=markersize,  markerfacecolor='none')
 
-best_order = 145
+best_order = 113
 idx_kept, _ = model.filter_by_residual(order=best_order,
                                                keep_conjugates=True)
 
@@ -196,5 +244,5 @@ ax.set_yticks(yticks)
 ax.set_xticklabels(xticks)
 ax.set_yticklabels(yticks)
 
-ax.legend([l1, l2], ["Full order", r"$\kappa=145$"], loc=2, fontsize=fontsize)
-fig.savefig("./pics/ppplate_spectrum.png", bbox_inches='tight', dpi=600, transparent=True)
+ax.legend([l1, l2], ["Full order", r"$\kappa=113$"], loc=2, fontsize=fontsize)
+fig.savefig("./pics/ppplate_spectrum.png", dpi=dpi, transparent=True)
